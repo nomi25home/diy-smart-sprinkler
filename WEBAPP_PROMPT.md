@@ -19,7 +19,7 @@ Build a homelab webapp for controlling and monitoring a 6-zone DIY sprinkler sys
                 │                 │
   ┌─────────────▼──┐     ┌────────▼────────────┐
   │  This webapp   │     │   Home Assistant    │
-  │ (FastAPI .45)  │     │  192.168.74.11:8123 │
+  │(FastAPI, .18)  │     │  192.168.74.11:8123 │
   │                │◄────┤  mode helpers       │
   │ reads HA for:  │     │  vacation / manual  │
   │ mode, vacation,│     │  winterized, sched. │
@@ -206,32 +206,37 @@ Below pill: active zone or "Idle" (from Pi states), last run, next run.
 
 | Item | Value |
 |---|---|
-| Host | `192.168.74.45` (DietPi LXC, Dockge) |
+| Host | `192.168.74.18` (dockhand, via `docker compose`) |
 | Stack name | `sprinkler` |
 | Port | `8097` (host network) |
 | URL | `https://sprinkler.home.mihirfamily.com` (Caddy + Authentik, `admins` group) |
 | Data volume | `/opt/stacks/sprinkler/data:/data` |
 
-### Caddy snippet
+### Caddy snippet (in `/opt/caddy-ha/Caddyfile` on each of the 4 DNS-cluster nodes)
 ```
   @sprinkler host sprinkler.home.mihirfamily.com
   handle @sprinkler {
     route {
       import authentik
-      reverse_proxy 192.168.74.45:8097
+      reverse_proxy https://192.168.74.18:8097 {
+        header_up X-Proxy-Secret {env.SPRINKLER_PROXY_SECRET}
+        transport http {
+          tls_insecure_skip_verify
+        }
+      }
     }
   }
 ```
 
 ### DNS record
-`sprinkler.home.mihirfamily.com A 192.168.74.45` in Technitium DNS-A (`192.168.74.29:5380`), zone `home.mihirfamily.com`.
+No explicit record needed — `*.home.mihirfamily.com` wildcards to `192.168.74.90` (the Caddy VIP) in Technitium DNS-A (`192.168.74.29:5380`), zone `home.mihirfamily.com`.
 
 ### Deploy
 ```bash
-tar -cf - --exclude=.git . | ssh root@192.168.74.45 'mkdir -p /opt/stacks/sprinkler && tar -C /opt/stacks/sprinkler -xf -'
-ssh root@192.168.74.45 'cd /opt/stacks/sprinkler && [ -f .env ] || install -m600 .env.example .env'
+tar -cf - --exclude=.git . | ssh root@192.168.74.18 'mkdir -p /opt/stacks/sprinkler && tar -C /opt/stacks/sprinkler -xf -'
+ssh root@192.168.74.18 'cd /opt/stacks/sprinkler && [ -f .env ] || install -m600 .env.example .env'
 # Set HA_TOKEN in .env, then:
-ssh root@192.168.74.45 'cd /opt/stacks/sprinkler && docker compose up -d --build'
+ssh root@192.168.74.18 'cd /opt/stacks/sprinkler && docker compose up -d --build'
 ```
 
 ---
